@@ -1,0 +1,43 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>同一组读数，为什么输出不同？</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#19323c;font:16px/1.72 'Microsoft YaHei',sans-serif}main{max-width:990px;margin:auto;padding:30px 24px 60px}
+a,b,label{color:#006558}a{text-decoration:none}a:hover{text-decoration:underline}
+header{display:flex;justify-content:space-between;font-size:14px;border-bottom:1px solid #c7dbd8;padding-bottom:15px}h1{margin:32px 0 0;font-size:clamp(26px,4vw,36px)}h2{font-size:20px;margin:0 0 14px}p{margin:8px 0 16px}section{margin-top:20px;border-radius:16px;background:white;padding:25px;border:1px solid #dce6e5}
+button{border:1px solid #a7c7c1;padding:9px 16px;font:bold 15px/1.5 'Microsoft YaHei';border-radius:9px;background:white;color:#0b5b54;cursor:pointer;margin:4px 5px 4px 0}
+button:hover,.primary{background:#006658;color:white}button:disabled{opacity:.5;cursor:default}small{font-size:14px;color:#516775}textarea{font:16px/1.5 Consolas,monospace;padding:13px;border:1px solid #b2c9c7;border-radius:8px;width:100%;resize:vertical}video{width:100%;max-height:330px;background:#153c46;border-radius:12px}output{font-size:26px;display:block;font-weight:700;overflow-wrap:anywhere}.result{padding:18px 20px;margin:15px 0 0;background:#e1f1ed;border-radius:10px}.err{background:#fff1df;color:#883b14}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}label{display:block;font-weight:bold}input[type=range]{display:block;accent-color:#007263;width:100%;margin:10px 0 15px}
+@media(max-width:650px){main{padding:16px}.grid{grid-template-columns:1fr;gap:0}section{padding:15px}button{font-size:14px;padding:8px}}
+</style><main><header><a href="../README.md">← 项目说明</a><b>实验练习　 /　02</b></header><h1>同一组读数，为什么输出不同？</h1>
+<p>按下场景或拖动滑块，先猜一次，再看哪条规则生效。上方保留旧版分支顺序，下方复现新版自动模式的目标判断。全程离线，无硬件输出。</p>
+<section><h2>选择环境</h2><div id="buttons"></div><div class="grid"><div id="sensors"></div><div>
+<div class="result" id="old"><b>原程序　/　自动模式</b><output></output><span></span></div>
+<div class="result" id="new"><b>新版　/　自动目标</b><output></output><span></span></div>
+<p id="explain"></p><button id="reset">清空回差记忆</button></div></div>
+<label><input id="invalid" type="checkbox"> 模拟 DHT11 读数丢失</label></section>
+<section><h2>三道动手题</h2>
+<p><b>01　雨天遇上高紫外</b><br>光敏 350、雨滴 60、紫外 900。旧版先进入阴雨分支，后面的紫外判断被跳过。新版让高紫外读数优先，这是可调整的策略选择。</p>
+<p><b>02　把紫外读数从 900 调到 860</b><br>选择“雨天与高紫外”，再拖到 860。新版已进入高紫外状态，要降到 840 以下才退出。清空记忆后 860 不再满足 881 的进入条件。</p>
+<p><b>03　拔掉传感器会怎样</b><br>选“默认”，勾选丢失。原程序的 NaN 比较为假，可能直接走默认透明。新版自动模式给出异常提示并请求雾化。模拟电压恰好落在合法范围的断线仍可能漏检。</p>
+<small>实验只比较策略。真实固件还要考虑中位数滤波、1.5 秒稳定时间、3 秒最短保持，以及手动和自动的先后关系。温度单位为 °C，其余 ADC 读数没有换算为物理强度。</small></section>
+<p><a href="../legacy/core_integration/core_integration.ino">原始源码 ↗</a>　·　<a href="../firmware/GlassUno/GlassCore.h">新版规则源码 ↗</a></p>
+</main><script>
+const $=i=>document.getElementById(i),scenes={'雨天与高紫外':[65,23,350,60,900],'强光晴天':[45,24,160,730,220],'阴雨':[68,20,330,40,400],'干热':[44,32,450,340,360],'默认':[58,25,340,640,320]};
+let bits=[];
+const fields=[['相对湿度 %',1,100,1],['温度 °C',-20,80,.5],['光敏 A1',0,1023,1],['雨滴 A2',0,1023,1],['紫外 A3',0,1023,1]];
+fields.forEach(([label,min,max,step],i)=>{
+ const a=document.createElement('label');a.innerHTML=label+'　<span id="v'+i+'"></span><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" id="s'+i+'">';$('sensors').appendChild(a);$('s'+i).oninput=run;
+});
+function set(values){bits=[];$('invalid').checked=false;values.forEach((x,i)=>$('s'+i).value=x);run()}
+for(let [n,vals] of Object.entries(scenes)){let b=document.createElement('button');b.textContent=n;b.onclick=()=>set(vals);$('buttons').append(b)}
+function run(){
+ const v=fields.map((f,i)=>Number($('s'+i).value));if($('invalid').checked)v[0]=NaN;v.forEach((n,i)=>$('v'+i).textContent=isNaN(n)?'无效':n);
+ const [h,t,l,r,u]=v;
+ const old=h<=50&&r>=500&&l<=200?'晴天强光':l>200&&r<100?'阴雨':u>=881?'高紫外':h<=50&&t>=27.5?'干热':'默认';
+ bits=isNaN(h)?[]:[h<=(bits[0]?53:50),r>=(bits[1]?470:500),l<=(bits[2]?220:200),r<(bits[3]?130:100),t>=(bits[4]?26.5:27.5),u>=(bits[5]?840:881)];
+ const [dry,plate,bright,wet,hot,uv]=bits;
+ const next=isNaN(h)?'传感器异常':uv?'高紫外':dry&&plate&&bright?'晴天强光':!bright&&wet?'阴雨':dry&&hot?'干热':'默认';
+ const result=why=>['阴雨','默认'].includes(why)?'透明':'雾化';
+ for(const [id,why] of [['old',old],['new',next]]){$(id).querySelector('output').textContent=result(why);$(id).querySelector('span').textContent='命中规则　'+why;$(id).className='result'+(result(why)==='雾化'?' err':'')}
+ $('explain').textContent=old===next?'两版判断一致。试试边界值或组合场景。':result(old)===result(next)?'触发原因不同，最终目标相同。':'目标不同。检查规则优先级、回差和异常值。';
+}
+$('invalid').onchange=run;$('reset').onclick=()=>{bits=[];run()};set(Object.values(scenes)[0]);
+</script></html>

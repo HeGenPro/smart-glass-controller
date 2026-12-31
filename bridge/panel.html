@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>雾化玻璃 · 本地控制</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f0;color:#153935;font:15px/1.55 "Microsoft YaHei",sans-serif}main{max-width:560px;margin:auto;padding:22px 18px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-size:12px;letter-spacing:1px;font-weight:700}#conn{color:#06665b}
+h1{font-size:26px;letter-spacing:.04em;margin:14px 0 12px}h2{font-size:15px;margin:2px 0 13px}
+section{border:1px solid #dbe5de;background:#fff;border-radius:18px;padding:17px;margin-bottom:14px}
+.glass{background:#103f3a;color:#fff;position:relative;overflow:hidden;padding:20px;border:0}
+.pane{width:77px;height:87px;border:2px solid #bcdfd6;border-radius:7px;overflow:hidden;background:linear-gradient(55deg,#f6aa62 0 36%,#faeac2 36% 50%,#60c2ae 50% 75%,#cbe2d7 75%);position:relative;transform:skewY(-7deg);margin-right:8px}
+.pane:after{content:'';position:absolute;inset:0;background:#e6f4efa6;backdrop-filter:blur(9px);transition:.35s} .clear:after{opacity:0}
+#out{font-size:39px;font-weight:700;letter-spacing:.1em}small{font-size:13px;color:#54706d}.glass small{color:#ceebe4}
+.bar{border-top:1px solid #ffffff36;padding-top:12px;margin-top:18px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}button{background:#eff5f2;color:#123832;border:1px solid #c8dcd3;border-radius:10px;line-height:1.3;font-family:inherit;font-weight:700;font-size:16px;padding:15px 0;cursor:pointer}
+button[aria-pressed=true]{background:#08695b;color:white;border-color:#08695b}button:disabled{opacity:.55;cursor:wait}
+p{margin:9px 0 0}#note{font-size:13px;color:#8b4c12;min-height:20px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.metrics b{display:block;font-size:19px}footer{font-size:12px;color:#5c706b}.badge{color:#834413;background:#ffeed5;font-size:12px;padding:3px 8px;border-radius:4px}
+</style></head>
+<body><main><header>GLASS　/　UNO <span id="conn" role="status">等待连接</span></header>
+<h1>电控雾化玻璃</h1>
+<section class="glass"><div class="row"><div><small id="kind">逻辑输出</small><div id="out">—</div><small id="why">读取控制器状态</small></div><div id="pane" class="pane" hidden></div></div>
+<div class="row bar"><span id="goal">目标　—</span><span id="drive" class="badge">未确认</span></div></section>
+<section><h2>控制模式</h2><div class="grid"><button disabled data-cmd="FOG">雾化</button><button disabled data-cmd="CLEAR">透明</button><button disabled data-cmd="AUTO">自动</button></div>
+<p id="note" role="status">正在读取回执…</p><p><small>手动模式持续到切回自动或主板重启。关闭网页不会撤销命令。</small></p></section>
+<section><div class="row"><h2>环境采样</h2><small id="time">—</small></div>
+<div class="metrics"><div><small>温度 °C</small><b id="temp">—</b></div><div><small>湿度 %</small><b id="humidity">—</b></div><div><small>光敏 ADC</small><b id="light">—</b></div><div><small>雨滴 ADC</small><b id="rain">—</b></div><div><small>紫外 ADC</small><b id="uv">—</b></div><div><small>指令序号</small><b id="seq">—</b></div></div></section>
+<footer>仅显示控制器的逻辑输出，未测量玻璃透光状态。仅限可信局域网内的低压台架测试。</footer>
+</main><script>
+const el=id=>document.getElementById(id), buttons=Array.from(document.querySelectorAll('button')), key=location.hash.slice(1);
+const state={FOG:'雾化',CLEAR:'透明',AUTO:'自动'}, reasons={MANUAL:'手动选择',STARTUP:'等待采样',SENSOR:'传感器异常',UV:'紫外读数高',SUN:'干燥强光',RAIN:'阴雨',HOT:'干燥高温',DEFAULT:'默认策略'};
+let busy=false,online=false,receipt='',warning='';
+function enable(){buttons.forEach(b=>b.disabled=!online||busy)}
+function offline(message){
+ online=false;receipt='';el('conn').textContent='未连接';el('out').textContent='未知';el('goal').textContent='目标　—';el('why').textContent='暂无有效回执';
+ el('note').textContent=message;el('drive').textContent='未确认';el('pane').hidden=true;
+ for(const i of ['humidity','temp','light','uv','rain','seq','time'])el(i).textContent='—';
+ buttons.forEach(b=>b.setAttribute('aria-pressed','false'));enable();
+}
+function draw(d){
+ online=true;el('conn').textContent=d.demo?'模拟演示 · 无硬件':'Uno 已应答';
+ el('out').textContent=state[d.output];el('pane').hidden=false;el('pane').classList.toggle('clear',d.output==='CLEAR');
+ el('kind').textContent=d.demo?'模拟逻辑输出':'主板逻辑输出';
+ el('why').textContent=reasons[d.reason]||d.reason;el('goal').textContent='目标　'+state[d.target]+(d.pending?' · 等待切换':'');
+ el('drive').textContent=d.enabled?'D6 已放行':'D6 未启用';
+ buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cmd===d.mode)));
+ if(d.ack!=='STATUS'){receipt='已确认「'+state[d.ack]+'」 · #'+d.seq;warning=''}
+ el('note').textContent=warning||(d.pending?'主板已受理，等待切换保护期结束。':receipt||(d.demo?'模拟数据，可试按三个按钮。':'已同步主板模式。'));
+ for(const i of ['humidity','temp','light','uv','rain','seq'])el(i).textContent=d[i]??'—';
+ el('time').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+}
+async function send(cmd){
+ if(busy)return;
+ if(!key||location.protocol==='file:'){offline('请先运行 bridge.py 进入面板，或重新扫描配对码。');return}
+ busy=true;enable();if(cmd!=='STATUS')el('note').textContent='等待确认…';
+ const stop=new AbortController(), timer=setTimeout(()=>stop.abort(),4500);
+ try{
+  const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'text/plain','X-Glass-Key':key},body:cmd,cache:'no-store',signal:stop.signal});
+  const data=await res.json();if(!res.ok)throw Error(data.error||'请重新扫码');draw(data)
+ }catch(e){if(cmd!=='STATUS')warning='上条指令未确认，请核对状态后再操作。';offline(e.message==='Failed to fetch'||e.name==='AbortError'?'连接超时，状态未知，请检查网桥。':e.message)}
+ finally{busy=false;clearTimeout(timer);enable()}
+}
+buttons.forEach(b=>b.onclick=()=>send(b.dataset.cmd));send('STATUS');setInterval(()=>{if(!document.hidden)send('STATUS')},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)send('STATUS')})
+</script></body></html>
